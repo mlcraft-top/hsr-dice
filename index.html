@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>崩鐵骰子對戰（真人 vs AI / AI vs AI）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    /* 全局防跑版與深色科幻星穹鐵道主題 */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      min-width: 0;
+      font-family: 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100vh;
+      overflow-x: hidden;
+      background:
+        radial-gradient(circle at 18% 10%, rgba(56, 189, 248, 0.16), transparent 36%),
+        radial-gradient(circle at 82% 14%, rgba(245, 197, 107, 0.13), transparent 34%),
+        radial-gradient(circle at 50% 88%, rgba(139, 92, 246, 0.12), transparent 40%),
+        linear-gradient(180deg, #070b18 0%, #0e152b 55%, #070b18 100%);
+      color: #f1f5f9;
+    }
+
+    body.modal-open {
+      overflow: hidden;
+    }
+
+    .starfield {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        radial-gradient(1.5px 1.5px at 24px 32px, rgba(255,255,255,0.6), transparent),
+        radial-gradient(1px 1px at 96px 88px, rgba(56,189,248,0.65), transparent),
+        radial-gradient(1.5px 1.5px at 172px 124px, rgba(245,197,107,0.55), transparent),
+        radial-gradient(1px 1px at 248px 46px, rgba(255,255,255,0.45), transparent);
+      background-size: 280px 180px;
+      opacity: 0.45;
+      z-index: 0;
+    }
+
+    /* 玻璃擬態面板 */
+    .glass-panel {
+      background: rgba(14, 21, 43, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    /* 角色網格 */
+    .char-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+      gap: 0.85rem;
+      width: 100%;
+    }
+
+    /* 骰子按鈕樣式 */
+    .die-card {
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      user-select: none;
+    }
+    .die-card:hover:not(:disabled) {
+      transform: translateY(-3px) scale(1.03);
+    }
+    .die-selected {
+      transform: translateY(-6px) scale(1.06) !important;
+      box-shadow: 0 0 0 2px #f5c56b, 0 0 18px rgba(245, 197, 107, 0.65) !important;
+    }
+    .die-locked {
+      box-shadow: 0 0 0 2px #fb7185, 0 0 18px rgba(251, 113, 133, 0.65) !important;
+    }
+
+    /* 獨立「技能骰子」金色與藍色交織樣式 */
+    .die-skill {
+      background: linear-gradient(135deg, #0b1f4d 0%, #1d4ed8 32%, #f5c56b 68%, #fef08a 100%);
+      color: #070b18;
+      border: 2px solid #f5c56b;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.55), 0 0 10px rgba(245, 197, 107, 0.55);
+      text-shadow: 0 1px 0 rgba(255,255,255,0.45);
+    }
+
+    /* 統一 Modal 樣式：嚴格獨立置於 body 頂層 */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      background: rgba(7, 11, 24, 0.85);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .modal-overlay.active {
+      display: flex;
+    }
+    .modal-box {
+      width: 100%;
+      max-height: 90vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border-radius: 1.25rem;
+      background: #0e152b;
+      border: 1px solid rgba(245, 197, 107, 0.4);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+    }
+
+    /* 細緻捲軸 */
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(7, 11, 24, 0.5); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.4); border-radius: 999px; }
+
+    @keyframes floatDmg {
+      0% { transform: translate(-50%, 0) scale(0.8); opacity: 0; }
+      20% { transform: translate(-50%, -18px) scale(1.2); opacity: 1; }
+      100% { transform: translate(-50%, -62px) scale(0.95); opacity: 0; }
+    }
+    .floating-dmg {
+      position: absolute;
+      left: 50%;
+      top: 40%;
+      font-weight: 900;
+      font-size: 2rem;
+      pointer-events: none;
+      z-index: 20;
+      text-shadow: 0 3px 14px rgba(0,0,0,0.9);
+      animation: floatDmg 1.1s ease-out forwards;
+    }
+  </style>
+</head>
+<body>
+  <div class="starfield"></div>
+
+  <!-- 頂部導覽列 -->
+  <header class="sticky top-0 z-30 glass-panel border-x-0 border-t-0 border-b border-sky-400/25 px-3 sm:px-5 py-2.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <!-- 標題 -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 via-blue-500 to-amber-300 flex items-center justify-center text-slate-950 font-black shadow-lg shrink-0">
+          星
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-black tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-sky-300 via-white to-amber-200 leading-tight">
+            崩鐵骰子對戰
+          </h1>
+          <p class="text-[11px] text-slate-400 leading-none">角色 15・技能 38・天氣 62</p>
+        </div>
+      </div>
+
+      <!-- 模式 / 編制 / AI 強度 -->
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <div class="inline-flex rounded-xl bg-slate-950/80 border border-slate-700 p-0.5">
+          <button type="button" data-mode="pva" class="nav-mode-btn px-2.5 py-1 rounded-lg font-bold bg-sky-500/25 text-sky-200">真人 vs AI</button>
+          <button type="button" data-mode="ava" class="nav-mode-btn px-2.5 py-1 rounded-lg font-bold text-slate-400 hover:text-white">AI vs AI</button>
+        </div>
+        <div class="inline-flex rounded-xl bg-slate-950/80 border border-slate-700 p-0.5">
+          <button type="button" data-team="1v1" class="nav-team-btn px-2.5 py-1 rounded-lg font-bold bg-amber-400/25 text-amber-200">1v1</button>
+          <button type="button" data-team="2v2" class="nav-team-btn px-2.5 py-1 rounded-lg font-bold text-slate-400 hover:text-white">2v2</button>
+        </div>
+        <select id="nav-ai-level" aria-label="AI 強度" class="px-2.5 py-1.5 rounded-xl bg-slate-950/80 border border-slate-700 text-amber-200 font-bold focus:outline-none focus:border-amber-400">
+          <option value="low">AI：低</option>
+          <option value="mid" selected>AI：中</option>
+          <option value="high">AI：高</option>
+          <option value="nightmare">AI：夢魘</option>
+        </select>
+      </div>
+
+      <!-- Modal 功能按鈕列 -->
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <button id="btn-open-markers" type="button" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-amber-200 font-bold">指示物檢查</button>
+        <button id="btn-open-replay" type="button" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-cyan-200 font-bold">對戰重播</button>
+        <button id="btn-open-stats" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/45 text-emerald-200 font-bold">戰績查詢</button>
+        <button id="btn-open-tutorial" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 font-bold">新手教學</button>
+        <button id="btn-open-staff" type="button" class="px-2.5 py-1.5 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/45 text-purple-200 font-bold">工作人員通道</button>
+        <a href="https://wiki.biligame.com/sr/%E8%A7%92%E8%89%B2%E5%9B%BE%E9%89%B4" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-xl bg-indigo-950/90 hover:bg-indigo-900 border border-indigo-400/40 text-indigo-200 font-bold">Wiki ↗</a>
+        <button id="btn-sound" type="button" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold">🔊</button>
+        <button id="btn-restart" type="button" class="hidden px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-900/80 border border-slate-600 text-slate-200 font-bold">重新選角</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="relative z-10 max-w-7xl mx-auto p-3 sm:p-5 space-y-4">
+    <!-- ==================== 畫面 1：選角牆 ==================== -->
+    <section id="screen-select" class="space-y-4">
+      <div class="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-lg sm:text-xl font-black text-white">選擇出戰角色</h2>
+          <p id="select-hint" class="text-xs text-slate-300 mt-0.5">1v1 單挑模式：請選擇 1 位角色（點卡片可選取，點「換圖」可上傳本機頭像）</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <div id="selected-summary" class="text-xs font-bold text-amber-200">尚未選擇</div>
+          <button id="btn-start" type="button" disabled class="px-5 py-2 rounded-xl bg-gradient-to-r from-amber-300 to-yellow-400 hover:from-amber-200 disabled:from-slate-700 disabled:to-slate-700 disabled:text-slate-400 text-slate-950 font-black text-sm cursor-pointer disabled:cursor-not-allowed transition">
+            開始對戰
+          </button>
+        </div>
+      </div>
+
+      <div id="char-grid" class="char-grid"></div>
+    </section>
+
+    <!-- ==================== 畫面 2：對戰桌面 ==================== -->
+    <section id="screen-battle" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div class="lg:col-span-9 space-y-3.5">
+        <!-- 輪次與天氣列 -->
+        <div class="glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-300/40 text-amber-200 text-xs font-black">
+              第 <span id="hud-round">1</span> 輪
+            </span>
+            <span class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-black">
+              天氣：<span id="hud-weather-name">晴</span>
+            </span>
+            <span id="hud-weather-desc" class="text-xs text-slate-200">雙方攻擊+5</span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px] font-bold text-slate-400">
+            <span id="hud-weather-deck">天氣牌 61/62</span>
+            <span id="hud-skill-deck">技能牌 36/38</span>
+          </div>
+        </div>
+
+        <!-- 上方：敵方/AI-2 -->
+        <div id="panel-ai" class="glass-panel rounded-2xl p-3.5 space-y-2.5"></div>
+
+        <!-- 中央：交鋒舞台 -->
+        <div id="battle-stage" class="relative glass-panel rounded-2xl p-4 overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <span id="stage-badge" class="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-200 text-xs font-black">準備</span>
+              <h3 id="phase-title" class="text-base font-black text-white">你的攻擊階段</h3>
+            </div>
+            <span id="phase-hint" class="text-xs text-slate-300">請擲骰並挑選骰子</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-11 gap-2 items-center bg-slate-950/65 rounded-xl p-3 border border-slate-800">
+            <div class="sm:col-span-5">
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span id="clash-atk-name" class="font-bold text-rose-300">攻擊方</span>
+                <span id="clash-atk-val" class="text-lg font-black text-rose-400">-</span>
+              </div>
+              <div id="clash-atk-dice" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+            </div>
+            <div class="sm:col-span-1 flex justify-center">
+              <div class="w-8 h-8 rounded-full bg-gradient-to-br from-rose-500 via-amber-300 to-sky-400 flex items-center justify-center text-slate-950 font-black text-xs">VS</div>
+            </div>
+            <div class="sm:col-span-5">
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span id="clash-dfn-name" class="font-bold text-sky-300">防禦方</span>
+                <span id="clash-dfn-val" class="text-lg font-black text-sky-400">-</span>
+              </div>
+              <div id="clash-dfn-dice" class="flex flex-wrap gap-1.5 min-h-[28px]"></div>
+            </div>
+          </div>
+          <div id="floating-layer" class="absolute inset-0 pointer-events-none"></div>
+        </div>
+
+        <!-- 骰子操作區 / 觀戰控制列 -->
+        <div class="glass-panel rounded-2xl p-3.5 space-y-3 border-amber-300/30">
+          <!-- AI vs AI 控制 -->
+          <div id="ava-controls" class="hidden flex flex-wrap items-center justify-between gap-2">
+            <span id="ava-status" class="text-xs font-bold text-purple-200">AI vs AI 自動對戰中…</span>
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <button type="button" data-speed="1200" class="speed-btn px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold">慢</button>
+              <button type="button" data-speed="650" class="speed-btn px-2.5 py-1 rounded-lg bg-sky-500/25 border border-sky-400 text-sky-200 font-bold">中</button>
+              <button type="button" data-speed="250" class="speed-btn px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold">快</button>
+              <button id="btn-ava-pause" type="button" class="px-3 py-1 rounded-lg bg-amber-300 text-slate-950 font-black">暫停</button>
+              <button id="btn-ava-rematch" type="button" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-600 text-slate-200 font-bold">重開</button>
+            </div>
+          </div>
+
+          <!-- 真人操作 -->
+          <div id="pva-controls" class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-sm font-black text-amber-200">可投擲骰盤</span>
+                <span id="pick-counter" class="px-2 py-0.5 rounded-full bg-slate-900 border border-slate-600 text-xs font-bold text-slate-200">已選 0 / 0</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="btn-toggle-skill" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold border transition"></button>
+                <button id="btn-reroll" type="button" class="hidden px-3 py-1.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white font-black text-xs">重骰</button>
+                <button id="btn-roll" type="button" class="px-4 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 font-black text-xs sm:text-sm">擲骰</button>
+                <button id="btn-confirm" type="button" disabled class="px-4 py-1.5 rounded-xl bg-amber-300 hover:bg-amber-200 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 font-black text-xs sm:text-sm">確認出招</button>
+              </div>
+            </div>
+            <div id="dice-tray" class="flex flex-wrap gap-2 min-h-[76px] items-center bg-slate-950/60 rounded-xl p-3 border border-slate-800"></div>
+          </div>
+
+          <!-- 結算拆帳即時預覽 -->
+          <div id="calc-preview" class="bg-slate-950/75 rounded-xl p-2.5 border border-slate-800 text-xs text-slate-300 leading-relaxed">
+            結算拆帳預覽：擲骰並選取後即時顯示基礎骰總和、被動/技能修正、透明指示物扣防與天氣影響。
+          </div>
+        </div>
+
+        <!-- 下方：玩家/AI-1 -->
+        <div id="panel-player" class="glass-panel rounded-2xl p-3.5 space-y-2.5 border-sky-400/35"></div>
+      </div>
+
+      <!-- 右側戰報 -->
+      <aside class="lg:col-span-3 glass-panel rounded-2xl flex flex-col max-h-[680px] lg:sticky lg:top-20">
+        <div class="px-3.5 py-2.5 border-b border-slate-700/70 flex items-center justify-between">
+          <span class="text-sm font-black text-sky-200">即時戰報</span>
+          <button id="btn-bookmark-now" type="button" class="px-2 py-0.5 rounded bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 text-[10px] font-bold text-amber-200">標記書籤</button>
+        </div>
+        <div id="battle-log" class="p-3 space-y-1.5 overflow-y-auto custom-scroll text-xs flex-1"></div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- ==================== Modal 1：指示物檢查 ==================== -->
+  <div id="modal-markers" class="modal-overlay">
+    <div class="modal-box max-w-4xl">
+      <div class="px-5 py-3.5 border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-black text-amber-200">指示物檢查與微調</h2>
+          <p class="text-xs text-slate-400">7 種指示物上限皆為 15 顆；藍色為冰與量子共用</p>
+        </div>
+        <div class="flex gap-2">
+          <button id="btn-reset-markers" type="button" class="px-3 py-1.5 rounded-xl bg-rose-900/70 hover:bg-rose-800 border border-rose-400/40 text-xs font-bold text-rose-100">重設歸零</button>
+          <button data-close-modal="modal-markers" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200">關閉 ✕</button>
+        </div>
+      </div>
+      <div id="markers-modal-body" class="p-4 overflow-y-auto custom-scroll space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 2：對戰重播與關鍵回合書籤 ==================== -->
+  <div id="modal-replay" class="modal-overlay">
+    <div class="modal-box max-w-4xl">
+      <div class="px-5 py-3.5 border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-black text-cyan-200">對戰重播與關鍵回合書籤</h2>
+          <p class="text-xs text-slate-400">逐步檢視每一回合擲骰、選骰、拆帳與書籤紀錄</p>
+        </div>
+        <button data-close-modal="modal-replay" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200">關閉 ✕</button>
+      </div>
+      <div class="px-5 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-950/50 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btn-rep-prev" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 font-bold">◀ 上一步</button>
+          <button id="btn-rep-play" type="button" class="px-3 py-1 rounded-lg bg-cyan-400 text-slate-950 font-black">自動播放</button>
+          <button id="btn-rep-next" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-600 font-bold">下一步 ▶</button>
+          <span id="rep-index-label" class="ml-2 text-slate-300 font-bold">0 / 0</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btn-rep-bookmark" type="button" class="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-300/40 text-amber-200 font-bold">★ 書籤</button>
+        </div>
+      </div>
+      <div id="replay-body" class="p-4 overflow-y-auto custom-scroll space-y-3 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 3：戰績查詢 ==================== -->
+  <div id="modal-stats" class="modal-overlay">
+    <div class="modal-box max-w-4xl">
+      <div class="px-5 py-3.5 border-b border-slate-700/80 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-lg font-black text-emerald-200">戰績查詢與統計</h2>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-export-stats" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-bold text-emerald-200">匯出 JSON</button>
+          <button id="btn-clear-stats" type="button" class="px-3 py-1.5 rounded-xl bg-rose-900/70 border border-rose-400/40 text-xs font-bold text-rose-100">清空</button>
+          <button data-close-modal="modal-stats" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-slate-200">關閉 ✕</button>
+        </div>
+      </div>
+      <div id="stats-body" class="p-4 overflow-y-auto custom-scroll space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 4：新手教學 ==================== -->
+  <div id="modal-tutorial" class="modal-overlay">
+    <div class="modal-box max-w-2xl">
+      <div class="px-5 py-3.5 border-b border-slate-700/80 flex items-center justify-between">
+        <h2 class="text-lg font-black text-sky-200">新手教學指南</h2>
+        <button data-close-modal="modal-tutorial" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-slate-200">關閉 ✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto custom-scroll space-y-3 text-xs sm:text-sm text-slate-200 leading-relaxed">
+        <div class="p-3.5 rounded-xl bg-slate-950/70 border border-sky-400/30">
+          <div class="font-black text-sky-300 mb-1">1. 基礎規則與牌庫比例</div>
+          <p>角色 15 張（各 1 張）、技能牌 38 張（19 種各 2 張）、天氣牌 62 張（31 種各 2 張）。每輪抽 1 張天氣牌，雙方輪流攻防，傷害 = <code>max(0, 攻擊總和 - 防禦總和)</code>。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-950/70 border border-amber-400/30">
+          <div class="font-black text-amber-300 mb-1">2. 三種骰子與透明指示物</div>
+          <p>包含屬性骰（D6）、黑色通用骰（D4/D6/D12）與獨立的藍金交織「<strong>技能骰子</strong>」。主動使用技能會獲得 1 顆<strong>透明指示物</strong>（防禦 -2；雲海與心跳除外），未使用技能攻擊後移除 1 顆。<strong>命定骰</strong>擲出後會自動鎖定強制選用。</p>
+        </div>
+        <div class="p-3.5 rounded-xl bg-slate-950/70 border border-emerald-400/30">
+          <div class="font-black text-emerald-300 mb-1">3. 進階模式與工具</div>
+          <p>可於頂部切換 <strong>真人 vs AI / AI vs AI</strong>、<strong>1v1 / 2v2</strong>（姬子、銀枝群體攻擊在 2v2 對全體生效）及 <strong>4 檔 AI 強度</strong>。管理員可透過「工作人員通道」即時熱修、跑批次模擬與管理快照。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 5：工作人員通道（密碼 1029465564） ==================== -->
+  <div id="modal-staff" class="modal-overlay">
+    <div class="modal-box max-w-5xl">
+      <div class="px-5 py-3.5 border-b border-slate-700/80 flex items-center justify-between">
+        <h2 class="text-lg font-black text-purple-200">工作人員通道（管理員面板）</h2>
+        <button data-close-modal="modal-staff" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-600 text-xs font-bold text-slate-200">關閉 ✕</button>
+      </div>
+      <!-- 鎖定畫面 -->
+      <div id="staff-lock" class="p-8 flex flex-col items-center gap-3">
+        <div class="text-3xl">🔒</div>
+        <div class="flex flex-wrap justify-center gap-2">
+          <input id="staff-pwd" type="password" placeholder="請輸入管理員密碼" class="px-4 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white" />
+          <button id="btn-staff-unlock" type="button" class="px-4 py-2 rounded-xl bg-purple-500 hover:bg-purple-400 text-white font-black text-sm">解鎖</button>
+        </div>
+        <p id="staff-err" class="hidden text-xs text-rose-400 font-bold">密碼錯誤</p>
+      </div>
+      <!-- 已解鎖 5 個分頁 -->
+      <!-- 已解鎖 4 個分頁 -->
+      <div id="staff-panel" class="hidden flex flex-col flex-1 overflow-hidden">
+        <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap gap-1.5 text-xs">
+          <button type="button" data-stab="chars" class="stab-btn px-2.5 py-1.5 rounded-xl font-black border bg-purple-500/25 border-purple-400 text-purple-100">(a) 角色熱修</button>
+          <button type="button" data-stab="debug" class="stab-btn px-2.5 py-1.5 rounded-xl font-black border bg-slate-900 border-slate-700 text-slate-300">(b) 戰局除錯</button>
+          <button type="button" data-stab="sim" class="stab-btn px-2.5 py-1.5 rounded-xl font-black border bg-slate-900 border-slate-700 text-slate-300">(c) 批次 AI 模擬</button>
+          <button type="button" data-stab="snap" class="stab-btn px-2.5 py-1.5 rounded-xl font-black border bg-slate-900 border-slate-700 text-slate-300">(d) 快照與匯出入</button>
+        </div>
+        <div id="staff-body" class="p-4 overflow-y-auto custom-scroll flex-1 space-y-3 text-xs"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 7：角色圖片上傳 ==================== -->
+  <div id="modal-avatar" class="modal-overlay">
+    <div class="modal-box max-w-md">
+      <div class="px-5 py-3.5 border-b border-slate-700/80 flex items-center justify-between">
+        <h3 id="avatar-title" class="text-base font-black text-sky-200">替換角色圖片</h3>
+        <button data-close-modal="modal-avatar" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold text-slate-200">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs">
+        <div class="flex items-center gap-3">
+          <img id="avatar-preview" src="" alt="預覽" class="w-16 h-16 rounded-xl object-cover border border-slate-600 bg-slate-900" />
+          <a href="https://wiki.biligame.com/sr/%E8%A7%92%E8%89%B2%E5%9B%BE%E9%89%B4" target="_blank" rel="noopener noreferrer" class="text-sky-300 hover:underline font-bold">前往崩鐵 Wiki 下載立繪 ↗</a>
+        </div>
+        <input id="avatar-file" type="file" accept="image/*" class="block w-full text-slate-300 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-sky-500/20 file:text-sky-200" />
+        <div class="flex justify-end">
+          <button id="btn-avatar-reset" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-900/70 text-slate-200 font-bold">恢復預設 SVG</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Modal 8：勝負結算 ==================== -->
+  <div id="modal-gameover" class="modal-overlay">
+    <div class="modal-box max-w-sm text-center p-6 space-y-4">
+      <div id="go-icon" class="text-5xl">🏆</div>
+      <h2 id="go-title" class="text-2xl font-black text-amber-300">勝利！</h2>
+      <p id="go-desc" class="text-xs text-slate-200"></p>
+      <div class="flex flex-col gap-2">
+        <button id="btn-go-rematch" type="button" class="w-full py-2 rounded-xl bg-amber-300 text-slate-950 font-black text-sm">再來一局</button>
+        <button id="btn-go-back" type="button" class="w-full py-2 rounded-xl bg-slate-800 border border-slate-600 text-slate-200 font-bold text-sm">返回選角</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =====================================================
+    // 1. 安全存取與音效工具
+    // =====================================================
+    function safeLoad(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) { return fallback; }
+    }
+    function safeSave(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+    }
+
+    let soundOn = true;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    function tone(freq, dur = 0.08, type = "triangle", vol = 0.04) {
+      if (!soundOn) return;
+      try {
+        if (!audioCtx) audioCtx = new AudioCtx();
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = type; o.frequency.value = freq; g.gain.value = vol;
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(); o.stop(audioCtx.currentTime + dur);
+      } catch (e) {}
+    }
+
+    // Modal 開關工具（嚴格獨立控制 .active 與 body 捲動）
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.add("active");
+      document.body.classList.add("modal-open");
+    }
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove("active");
+      if (!document.querySelector(".modal-overlay.active")) {
+        document.body.classList.remove("modal-open");
+      }
+    }
+    document.querySelectorAll("[data-close-modal]").forEach(btn => {
+      btn.addEventListener("click", () => closeModal(btn.getAttribute("data-close-modal")));
+    });
+    document.querySelectorAll(".modal-overlay").forEach(ov => {
+      ov.addEventListener("click", (e) => { if (e.target === ov) closeModal(ov.id); });
+    });
+
+    // =====================================================
+    // 2. 資料與牌庫（嚴格遵守數量與規則）
+    // =====================================================
+    const K_AVATAR = "hsr_clean_avatars_v1";
+    const K_STATS = "hsr_clean_stats_v1";
+    const K_PATCH = "hsr_clean_patches_v1";
+    const K_SNAP = "hsr_clean_snaps_v1";
+    const STAFF_PWD = "1029465564";
+
+    const ELEMENTS = ["冰", "火", "風", "雷", "量子", "虛數", "物理"];
+    const DICE_FACES = { D4: 4, D6: 6, D12: 12 };
+    const MARKER_MAX = 15;
+
+    const EL_STYLE = {
+      "冰":   { badge: "bg-sky-300/20 text-sky-200 border-sky-300/50", die: "bg-sky-200 text-slate-950 border-sky-400", hex1: "#0c4a6e", hex2: "#38bdf8" },
+      "火":   { badge: "bg-rose-500/20 text-rose-200 border-rose-400/50", die: "bg-rose-500 text-white border-rose-300", hex1: "#881337", hex2: "#fb7185" },
+      "風":   { badge: "bg-emerald-500/20 text-emerald-200 border-emerald-400/50", die: "bg-emerald-500 text-slate-950 border-emerald-300", hex1: "#064e3b", hex2: "#34d399" },
+      "雷":   { badge: "bg-purple-500/20 text-purple-200 border-purple-400/50", die: "bg-purple-500 text-white border-purple-300", hex1: "#4c1d95", hex2: "#c084fc" },
+      "量子": { badge: "bg-blue-500/20 text-blue-200 border-blue-400/50", die: "bg-blue-600 text-white border-blue-300", hex1: "#1e3a8a", hex2: "#60a5fa" },
+      "虛數": { badge: "bg-amber-400/20 text-amber-200 border-amber-300/50", die: "bg-amber-400 text-slate-950 border-yellow-200", hex1: "#78350f", hex2: "#f5c56b" },
+      "物理": { badge: "bg-slate-200/20 text-slate-100 border-slate-300/50", die: "bg-slate-100 text-slate-950 border-white", hex1: "#334155", hex2: "#e2e8f0" }
+    };
+
+    const MARKER_META = [
+      { key: "紅", label: "紅色（火）", dot: "bg-rose-500", desc: "非透明指示物，托帕&帳帳滿 3 個攻擊 +4。" },
+      { key: "綠", label: "綠色（風/青雀）", dot: "bg-emerald-400", desc: "青雀滿 5 個攻擊 +15（結算後清空）。" },
+      { key: "紫", label: "紫色（雷/景元）", dot: "bg-purple-500", desc: "景元滿 5 個額外攻擊（無視防禦，雷骰×2，丟 5 個）。" },
+      { key: "藍", label: "藍色（冰/量子共用）", dot: "bg-sky-400", desc: "冰與量子共用，計入雷雨與托帕&帳帳。" },
+      { key: "黃", label: "黃色（虛數）", dot: "bg-amber-400", desc: "虛數指示物，計入雷雨與托帕&帳帳。" },
+      { key: "白", label: "白色（物理）", dot: "bg-slate-100", desc: "物理指示物，計入雷雨與托帕&帳帳。" },
+      { key: "透明", label: "透明（技能代價）", dot: "bg-white/30 border border-white", desc: "使用技能 +1（每顆防禦 -2），未使用技能攻擊後 -1。" }
+    ];
+
+    const DEFAULT_CHARS = [
+      { name: "三月七", path: "存護", element: "冰", hp: 48, atkPick: 3, defPick: 3, dicePool: ["冰","冰","D6","D6","D6","D6","D4","D4"], passive: "防禦時，每有1顆冰骰防禦+5" },
+      { name: "丹恆", path: "巡獵", element: "風", hp: 34, atkPick: 5, defPick: 1, dicePool: ["風","風","風","D6","D6","D6","D4","D4"], passive: "攻擊時，只使用風骰，攻擊+5" },
+      { name: "姬子", path: "智識", element: "火", hp: 38, atkPick: 4, defPick: 2, dicePool: ["火","火","D12","D12","D6","D6","D6","D6"], passive: "攻擊時，對所有敵人攻擊；若HP<15，攻擊+10" },
+      { name: "瓦爾特", path: "虛無", element: "虛數", hp: 40, atkPick: 3, defPick: 2, dicePool: ["虛數","虛數","D6","D6","D6","D6","D4","D4"], passive: "攻擊時，敵人無法投擲通用骰子" },
+      { name: "女開拓者", path: "毀滅", element: "物理", hp: 44, atkPick: 4, defPick: 3, dicePool: ["物理","物理","D12","D12","D6","D6","D6","D6"], passive: "攻擊時，不選擇使用技能，攻擊*2" },
+      { name: "男開拓者", path: "毀滅", element: "物理", hp: 44, atkPick: 4, defPick: 3, dicePool: ["物理","物理","D6","D6","D6","D6","D12","D12"], passive: "攻擊時，不選擇使用技能，攻擊*2" },
+      { name: "黑塔", path: "智識", element: "冰", hp: 35, atkPick: 5, defPick: 1, dicePool: ["冰","冰","冰","D6","D6","D6","D4","D4"], passive: "攻擊時，每個冰骰子點數+2" },
+      { name: "娜塔莎", path: "豐饒", element: "物理", hp: 50, atkPick: 3, defPick: 3, dicePool: ["物理","物理","物理","D6","D6","D6","D6","D6"], passive: "回復：物理骰子總和" },
+      { name: "青雀", path: "智識", element: "量子", hp: 36, atkPick: 4, defPick: 2, dicePool: ["量子","量子","D12","D12","D12","D6","D6","D6"], passive: "攻擊後擲1骰得綠指示物；滿5個攻擊+15（結算後清空）" },
+      { name: "希兒", path: "巡獵", element: "量子", hp: 33, atkPick: 5, defPick: 1, dicePool: ["量子","量子","量子","D6","D6","D6","D6","D4"], passive: "攻擊時，若敵人HP小於一半，可再攻擊一次" },
+      { name: "景元", path: "智識", element: "雷", hp: 42, atkPick: 4, defPick: 2, dicePool: ["雷","雷","雷","D6","D6","D6","D4","D4"], passive: "攻擊得2紫指示物；滿5個額外攻擊一次（無視防禦，雷骰*2，後丟5個）" },
+      { name: "卡夫卡", path: "虛無", element: "雷", hp: 41, atkPick: 3, defPick: 3, dicePool: ["雷","雷","D6","D6","D6","D4","D4","D4"], passive: "敵人攻擊時，若敵人HP>20會攻擊自己" },
+      { name: "托帕&帳帳", path: "巡獵", element: "火", hp: 37, atkPick: 4, defPick: 2, dicePool: ["火","火","D6","D6","D6","D6","D4","D4"], passive: "敵人受傷時得2非透明指示物；滿3個攻擊+4" },
+      { name: "銀枝", path: "智識", element: "物理", hp: 39, atkPick: 4, defPick: 2, dicePool: ["物理","物理","D12","D12","D6","D6","D6","D6"], passive: "攻擊時，對所有敵人攻擊；若上回有受傷，攻擊+5" },
+      { name: "阮·梅", path: "同諧", element: "冰", hp: 43, atkPick: 3, defPick: 3, dicePool: ["冰","冰","D6","D6","D6","D6","D4","D4"], passive: "攻擊時，每一顆點數>2的骰子使敵人防禦-5" }
+    ];
+
+    const SKILLS = [
+      { name: "進化", diceCount: 2, faces: ["3","3","4","4","6","翻倍2"], desc: "攻防數值*2" },
+      { name: "6·6", diceCount: 2, faces: ["6","6","6","6","6","6"], desc: "全6點數" },
+      { name: "命運", diceCount: 1, faces: ["命定1","命定3","命定3","命定12","命定12","命定16"], desc: "命定骰強制選用" },
+      { name: "復仇", diceCount: 2, faces: ["6","6","8","8","12","12"], desc: "HP<=20才可用", hpLe: 20 },
+      { name: "醫囑", diceCount: 2, faces: ["治癒1","治癒2","治癒3","治癒4","治癒6","治癒6"], desc: "回復指定點數HP" },
+      { name: "遺語", diceCount: 1, faces: ["4","5","5","翻倍1","翻倍2","翻倍4"], desc: "HP<=8才可用，攻防*2", hpLe: 8 },
+      { name: "復讀", diceCount: 2, faces: ["1","1","4","4","連擊4","連擊4"], desc: "上輪2攻骰皆=4才可用" },
+      { name: "仙人掌", diceCount: 2, faces: ["反擊4","反擊5","反擊6","反擊7","反擊8","反擊9"], desc: "防禦更大反擊差值" },
+      { name: "奇蹟", diceCount: 1, faces: ["99","99","99","99","99","99"], desc: "上輪攻骰皆=1才可用" },
+      { name: "貸款", diceCount: 2, faces: ["超載2","超載2","超載4","超載4","超載6","超載6"], desc: "攻+點數；防禦扣半血" },
+      { name: "星盾", diceCount: 1, faces: ["7","7","7","力場1","力場1","力場1"], desc: "不受任何傷害" },
+      { name: "誓言", diceCount: 2, faces: ["8","8","不屈4","不屈4","不屈6","不屈6"], desc: "致死保留1 HP" },
+      { name: "質數", diceCount: 3, faces: ["5","5","5","7","7","7"], desc: "5與7點數" },
+      { name: "大紅按鈕", diceCount: 1, faces: ["背水6","背水6","背水6","背水8","背水8","背水8"], desc: "HP降為1，攻+扣除HP" },
+      { name: "奇術師", diceCount: 2, faces: ["4","4","4","駭入4","駭入6","駭入6"], desc: "敵最大非技能骰改2" },
+      { name: "心跳", diceCount: 3, faces: ["1","1","1","1","曜彩9","曜彩9"], desc: "不獲得透明指示物", noTransparent: true },
+      { name: "戰狂", diceCount: 2, faces: ["4","4","荊棘8","荊棘8","荊棘12","荊棘12"], desc: "HP-(點數-4)" },
+      { name: "賭徒", diceCount: 1, faces: ["1","1","12","16","20","24"], desc: "第1輪限用", onceRound1: true },
+      { name: "魔彈", diceCount: 3, faces: ["3","5","7","瞬傷3","瞬傷5","瞬傷7"], desc: "攻擊前HP-5" }
+    ];
+
+    const WEATHERS = [
+      { name: "青蛙雨", desc: "雙方所有骰子點數+1（除6點）" },
+      { name: "魚雨", desc: "雙方攻擊或防禦時，可重骰1次骰子" },
+      { name: "中雪", desc: "包含2個相同點數時，HP+5" },
+      { name: "時空暴", desc: "攻擊方全為6時，雙方HP互換" },
+      { name: "雨夾雪", desc: "HP不滿玩家防禦骰+2" },
+      { name: "雷雨", desc: "每獲任意2指示物，攻防各+2" },
+      { name: "沙塵", desc: "攻擊方全奇數時，攻+3" },
+      { name: "毒霧", desc: "雙方每回HP-3（無法防禦）" },
+      { name: "晴雷", desc: "攻擊方選定時HP-3（無法防禦）" },
+      { name: "乾旱", desc: "每防禦骰×1＝攻擊+3" },
+      { name: "日月同輝", desc: "攻擊方HP≤5時，攻擊×2" },
+      { name: "決勝時刻", desc: "雙方攻擊+10" },
+      { name: "颶風", desc: "雙方攻擊時獲得連擊（×2）" },
+      { name: "日蝕", desc: "攻擊方包含不同點數時，攻+5" },
+      { name: "暴雨", desc: "雙方攻防骰數各+1" },
+      { name: "大雪", desc: "包含7時，攻+5、防+4" },
+      { name: "雲海", desc: "雙方獲得1次免透明指示物使用技能" },
+      { name: "晴", desc: "雙方攻擊+5" },
+      { name: "彩虹", desc: "攻擊≤10時，攻擊+5" },
+      { name: "高溫", desc: "HP更少的一方攻擊+4" },
+      { name: "晴天雨", desc: "防禦方所有骰子-2（除1、2點）" },
+      { name: "雲隙光", desc: "HP更少的玩家獲得連擊" },
+      { name: "幻日", desc: "可重骰2次，每次HP-4（無法防禦）" },
+      { name: "霜", desc: "每有一組相同點數下回防禦骰+1" },
+      { name: "暴雪", desc: "防禦≤8點時，本回不受任何傷害" },
+      { name: "烈日", desc: "攻擊時HP+造成傷害的一半" },
+      { name: "酸雨", desc: "HP更多的一方每回HP-3（無法防禦）" },
+      { name: "細雪", desc: "未使用技能則敵人HP-3（無法防禦）" },
+      { name: "小雨", desc: "包含6時免疫無法防禦攻擊" },
+      { name: "毒雲", desc: "無法防禦攻擊傷害×2" },
+      { name: "月蝕", desc: "若防禦方防禦骰≥4，攻擊+10" }
+    ];
+
+    let customAvatars = safeLoad(K_AVATAR, {});
+    let matchStats = safeLoad(K_STATS, []);
+    let charPatches = safeLoad(K_PATCH, {});
+    let snapshots = safeLoad(K_SNAP, []);
+    let CHARS = DEFAULT_CHARS.map(c => charPatches[c.name] ? { ...c, ...charPatches[c.name] } : { ...c });
+
+    let gameMode = "pva", teamMode = "1v1", aiLevel = "mid";
+    let selectedIdxs = [];
+    let state = null;
+    let avaTimer = null, avaPaused = false, avaSpeed = 650;
+    let replayFrames = [], replayIdx = 0, replayTimer = null;
+    let editingAvatar = null, staffUnlocked = false, staffTab = "chars";
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+    function buildDoubleDeck(list) {
+      return shuffle([...list.map(x => ({ ...x })), ...list.map(x => ({ ...x }))]);
+    }
+    function svgAvatar(c) {
+      const es = EL_STYLE[c.element] || EL_STYLE["物理"];
+      const ch = c.name.slice(0, 1);
+      const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0%' stop-color='${es.hex1}'/><stop offset='100%' stop-color='${es.hex2}'/></linearGradient></defs><rect width='120' height='120' rx='20' fill='url(#g)'/><circle cx='60' cy='58' r='40' fill='rgba(7,11,24,0.38)' stroke='rgba(255,255,255,0.45)' stroke-width='2'/><text x='60' y='72' font-family='Noto Sans TC,sans-serif' font-size='40' font-weight='900' fill='#fff' text-anchor='middle'>${ch}</text><text x='60' y='105' font-family='Noto Sans TC,sans-serif' font-size='13' font-weight='700' fill='rgba(255,255,255,0.9)' text-anchor='middle'>${c.element}</text></svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+    function getAvatar(c) { return customAvatars[c.name] || svgAvatar(c); }
+    function parseFace(raw) {
+      return { tag: raw.replace(/\d/g, ""), val: parseInt(raw.replace(/\D/g, ""), 10) || 0 };
+    }
+    function makeFighter(spec, skill) {
+      return {
+        spec, hp: spec.hp, maxHp: spec.hp, skill,
+        markers: { 紅: 0, 綠: 0, 紫: 0, 藍: 0, 黃: 0, 白: 0, 透明: 0 },
+        gained: 0, lastAtkVals: [], tookDmg: false, banGen: false, freeCloud: false, bonusDef: 0
+      };
+    }
+    function addMarker(f, k, n) {
+      const prev = f.markers[k] || 0;
+      f.markers[k] = Math.min(MARKER_MAX, prev + n);
+      f.gained += (f.markers[k] - prev);
+    }
+    function nonTransSum(f) { return f.markers.紅 + f.markers.綠 + f.markers.紫 + f.markers.藍 + f.markers.黃 + f.markers.白; }
+    function canUseSkill(f, r) {
+      const s = f.skill;
+      if (!s) return false;
+      if (s.onceRound1 && r !== 1) return false;
+      if (s.hpLe !== undefined && f.hp > s.hpLe) return false;
+      if (s.name === "復讀") return f.lastAtkVals.length === 2 && f.lastAtkVals.every(v => v === 4);
+      if (s.name === "奇蹟") return f.lastAtkVals.length > 0 && f.lastAtkVals.every(v => v === 1);
+      return true;
+    }
+    function rollPool(f, banGen, activeSkill) {
+      const out = [];
+      for (const d of f.spec.dicePool) {
+        if (ELEMENTS.includes(d)) out.push({ type: d, val: 1 + Math.floor(Math.random() * 6), isSkill: false, tag: "", raw: "" });
+        else if (DICE_FACES[d] && !banGen) out.push({ type: d, val: 1 + Math.floor(Math.random() * DICE_FACES[d]), isSkill: false, tag: "", raw: "" });
+      }
+      if (activeSkill) {
+        for (let i = 0; i < activeSkill.diceCount; i++) {
+          const raw = activeSkill.faces[Math.floor(Math.random() * activeSkill.faces.length)];
+          const p = parseFace(raw);
+          out.push({ type: "技能", val: p.val, isSkill: true, tag: p.tag, raw });
+        }
+      }
+      return out;
+    }
+    function applyWeatherDice(arr, role, w) {
+      if (!w) return arr;
+      return arr.map(d => {
+        if (d.isSkill) return d;
+        let v = d.val;
+        if (w.name === "青蛙雨" && v !== 6) v += 1;
+        if (w.name === "晴天雨" && role === "def" && v > 2) v = Math.max(1, v - 2);
+        return { ...d, val: v };
+      });
+    }
+    function maxPick(f, role, w) {
+      let lim = role === "atk" ? f.spec.atkPick : f.spec.defPick + (f.bonusDef || 0);
+      if (w && w.name === "暴雨") lim += 1;
+      if (w && w.name === "雨夾雪" && role === "def" && f.hp < f.maxHp) lim += 2;
+      return lim;
+    }
+
+    function aiChooseSkill(f, r, lvl) {
+      if (!canUseSkill(f, r)) return false;
+      if (lvl === "low") return Math.random() < 0.3;
+      if (f.freeCloud || f.skill.noTransparent) return true;
+      if ((f.spec.name === "女開拓者" || f.spec.name === "男開拓者") && f.hp > 18) return false;
+      return f.markers.透明 < (lvl === "nightmare" ? 2 : 3);
+    }
+    function aiChooseDice(rolled, limit, f, role, lvl) {
+      const mand = rolled.map((d, i) => d.tag === "命定" ? i : -1).filter(i => i >= 0);
+      if (lvl === "low") return [...mand, ...shuffle(rolled.map((_, i) => i).filter(i => !mand.includes(i)))].slice(0, limit);
+      const rest = rolled.map((d, i) => {
+        let s = d.val + (d.isSkill ? 5 : 0);
+        if (role === "def" && f.spec.name === "三月七" && d.type === "冰") s += 5;
+        if (role === "atk" && f.spec.name === "丹恆" && d.type === "風") s += 5;
+        if (role === "atk" && f.spec.name === "黑塔" && d.type === "冰") s += 2;
+        if (role === "atk" && f.spec.name === "阮·梅" && d.val > 2) s += 5;
+        return { i, s };
+      }).filter(x => !mand.includes(x.i)).sort((a, b) => b.s - a.s).map(x => x.i);
+      return [...mand, ...rest].slice(0, limit);
+    }
+
+    // =====================================================
+    // 3. UI 渲染：選角、對戰、拆帳預覽
+    // =====================================================
+    function renderSelect() {
+      const need = teamMode === "2v2" ? 2 : 1;
+      document.getElementById("select-hint").textContent = `${teamMode} 模式：請選擇 ${need} 位角色（點卡片選取，點「換圖」上傳頭像）`;
+      document.getElementById("selected-summary").textContent = selectedIdxs.length
+        ? `已選：${selectedIdxs.map(i => CHARS[i].name).join("、")}`
+        : "尚未選擇";
+      document.getElementById("btn-start").disabled = selectedIdxs.length !== need;
+
+      const grid = document.getElementById("char-grid");
+      grid.innerHTML = "";
+      CHARS.forEach((c, idx) => {
+        const es = EL_STYLE[c.element];
+        const sel = selectedIdxs.includes(idx);
+        const card = document.createElement("div");
+        card.className = `glass-panel rounded-2xl p-3 cursor-pointer transition border ${sel ? "border-amber-300 ring-2 ring-amber-300/60" : "border-sky-400/20 hover:border-sky-400/60"}`;
+        card.innerHTML = `
+          <div class="flex items-start gap-2.5 mb-2">
+            <img src="${getAvatar(c)}" alt="${c.name}" class="w-12 h-12 rounded-xl object-cover border border-slate-600 shrink-0" />
+            <div class="flex-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="font-black text-sm text-white truncate">${c.name}</span>
+                <span class="text-xs font-black text-emerald-300">${c.hp}</span>
+              </div>
+              <div class="flex flex-wrap gap-1 mt-1">
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-200">${c.path}</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${es.badge}">${c.element}</span>
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center justify-between text-[11px] font-bold mb-1.5">
+            <span class="text-rose-300">攻 ${c.atkPick}</span>
+            <span class="text-sky-300">防 ${c.defPick}</span>
+            <button type="button" data-av="${c.name}" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-700 text-[10px] text-slate-200">換圖</button>
+          </div>
+          <p class="text-[11px] text-slate-300 leading-snug bg-slate-950/60 rounded-lg p-1.5 border border-slate-800">${c.passive}</p>
+        `;
+        card.addEventListener("click", (e) => {
+          const avBtn = e.target.closest("[data-av]");
+          if (avBtn) {
+            e.stopPropagation();
+            editingAvatar = avBtn.getAttribute("data-av");
+            const sp = CHARS.find(x => x.name === editingAvatar);
+            document.getElementById("avatar-title").textContent = `替換頭像：${editingAvatar}`;
+            document.getElementById("avatar-preview").src = getAvatar(sp);
+            openModal("modal-avatar");
+            return;
+          }
+          tone(600, 0.05);
+          if (selectedIdxs.includes(idx)) selectedIdxs = selectedIdxs.filter(i => i !== idx);
+          else if (selectedIdxs.length < need) selectedIdxs.push(idx);
+          else { selectedIdxs.shift(); selectedIdxs.push(idx); }
+          renderSelect();
+        });
+        grid.appendChild(card);
+      });
+    }
+
+    function activePlayer() { return state.pTeam[state.pActive]; }
+    function activeAi() { return state.aTeam[state.aActive]; }
+
+    function renderFighter(id, f, team, activeIdx, label, isTurn) {
+      const box = document.getElementById(id);
+      const es = EL_STYLE[f.spec.element];
+      const pct = Math.max(0, Math.min(100, Math.round((f.hp / f.maxHp) * 100)));
+      const chips = MARKER_META.filter(m => f.markers[m.key] > 0)
+        .map(m => `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-[10px] font-bold"><span class="w-2 h-2 rounded-full ${m.dot}"></span>${m.key}×${f.markers[m.key]}</span>`).join("");
+      const bench = team.length > 1
+        ? team.map((m, i) => `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${i===activeIdx?'border-amber-300 text-amber-200 bg-amber-400/15':'border-slate-700 text-slate-400'}">${m.spec.name} ${Math.max(0,m.hp)}</span>`).join("")
+        : "";
+      box.className = `glass-panel rounded-2xl p-3.5 space-y-2 border ${isTurn ? "border-amber-300/70" : "border-sky-400/20"}`;
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <img src="${getAvatar(f.spec)}" class="w-12 h-12 rounded-xl object-cover border border-slate-600 shrink-0" />
+            <div>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-black text-slate-300">${label}</span>
+                <span class="text-base font-black text-white">${f.spec.name}</span>
+                <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${es.badge}">${f.spec.path}/${f.spec.element}</span>
+              </div>
+              <p class="text-[11px] text-slate-300 mt-0.5">${f.spec.passive}</p>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-black ${pct<=30?'text-rose-400':'text-emerald-300'}">${Math.max(0,f.hp)} / ${f.maxHp} HP</div>
+            <div class="text-[11px] text-slate-400 font-bold">攻選 ${f.spec.atkPick}｜防選 ${f.spec.defPick + (f.bonusDef||0)}</div>
+          </div>
+        </div>
+        <div class="h-2 rounded-full bg-slate-900 overflow-hidden"><div class="h-full bg-gradient-to-r from-sky-400 to-amber-300 transition-all" style="width:${pct}%"></div></div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1">${chips || '<span class="text-[10px] text-slate-500">無指示物</span>'} ${bench}</div>
+          <span class="px-2 py-0.5 rounded bg-gradient-to-r from-blue-950 to-amber-950 border border-amber-300/40 text-[10px] font-bold text-amber-200">技能：【${f.skill.name}】骰×${f.skill.diceCount} ${f.skill.desc}</span>
+        </div>
+      `;
+    }
+
+    function updateCalcPreview() {
+      const box = document.getElementById("calc-preview");
+      if (!state || !state.hasRolled) {
+        box.innerHTML = "結算拆帳預覽：擲骰並選取後即時顯示基礎骰總和、被動/技能修正、透明指示物扣防與天氣影響。";
+        return;
+      }
+      const p = activePlayer(), role = state.phase === "player_atk" ? "atk" : "def";
+      const chosen = state.picked.map(i => state.rolled[i]);
+      const base = chosen.reduce((s, d) => s + d.val, 0);
+      let mod = 0, notes = [];
+      if (role === "atk") {
+        if (p.spec.name === "丹恆" && chosen.length && chosen.every(d => d.type === "風")) { mod += 5; notes.push("丹恆風骰+5"); }
+        if (p.spec.name === "姬子" && p.hp < 15) { mod += 10; notes.push("姬子殘血+10"); }
+        if (p.spec.name === "黑塔") { const b = 2 * chosen.filter(d => d.type === "冰").length; if (b) { mod += b; notes.push(`黑塔冰骰+${b}`); } }
+        if (state.weather && state.weather.name === "晴") { mod += 5; notes.push("晴+5"); }
+        if (state.weather && state.weather.name === "決勝時刻") { mod += 10; notes.push("決勝+10"); }
+        if (chosen.some(d => d.tag === "荊棘" || d.tag === "瞬傷")) notes.push("⚠無法防禦自傷");
+      } else {
+        const trans = p.markers.透明 * -2;
+        if (trans) { mod += trans; notes.push(`透明扣防${trans}`); }
+        if (p.spec.name === "三月七") { const b = 5 * chosen.filter(d => d.type === "冰").length; if (b) { mod += b; notes.push(`三月七冰防+${b}`); } }
+      }
+      box.innerHTML = `<strong>結算拆帳預覽（${role==="atk"?"攻擊":"防禦"}）：</strong> 基礎骰總和 <span class="text-sky-300 font-black">${base}</span> ｜ 修正 <span class="text-amber-300 font-black">${mod>=0?"+":""}${mod}</span>（${notes.join("、") || "無"}）｜ 預估總值 <span class="text-white font-black">${base + mod}</span>`;
+    }
+
+    function renderBattle() {
+      if (!state) return;
+      const isPAtk = state.phase === "player_atk";
+      document.getElementById("hud-round").textContent = state.round;
+      document.getElementById("hud-weather-name").textContent = state.weather ? state.weather.name : "無";
+      document.getElementById("hud-weather-desc").textContent = state.weather ? state.weather.desc : "牌庫已空";
+      document.getElementById("hud-weather-deck").textContent = `天氣牌 ${state.weatherDeck.length}/62`;
+      document.getElementById("hud-skill-deck").textContent = `技能牌 ${state.skillDeck.length}/38`;
+
+      renderFighter("panel-player", activePlayer(), state.pTeam, state.pActive, gameMode==="ava"?"AI-1":"玩家", isPAtk);
+      renderFighter("panel-ai", activeAi(), state.aTeam, state.aActive, gameMode==="ava"?"AI-2":"AI", !isPAtk);
+
+      document.getElementById("ava-controls").classList.toggle("hidden", gameMode !== "ava");
+      document.getElementById("pva-controls").classList.toggle("hidden", gameMode === "ava");
+
+      if (gameMode === "ava") {
+        document.getElementById("stage-badge").textContent = avaPaused ? "暫停" : "觀戰";
+        document.getElementById("phase-title").textContent = isPAtk ? `${activePlayer().spec.name} 攻擊` : `${activeAi().spec.name} 攻擊`;
+        return;
+      }
+
+      const role = isPAtk ? "atk" : "def";
+      const lim = maxPick(activePlayer(), role, state.weather);
+      document.getElementById("stage-badge").textContent = isPAtk ? "進攻" : "防禦";
+      document.getElementById("phase-title").textContent = isPAtk ? "你的攻擊階段" : "你的防禦階段";
+      document.getElementById("phase-hint").textContent = `最多可選 ${lim} 顆骰子`;
+      document.getElementById("pick-counter").textContent = `已選 ${state.picked.length} / ${lim}`;
+
+      const btnSkill = document.getElementById("btn-toggle-skill");
+      btnSkill.classList.toggle("hidden", !isPAtk);
+      if (isPAtk) {
+        const ok = canUseSkill(activePlayer(), state.round);
+        btnSkill.disabled = !ok || state.hasRolled;
+        btnSkill.textContent = !ok ? `技能鎖定【${activePlayer().skill.name}】` : (state.useSkill ? `✓ 已啟用【${activePlayer().skill.name}】` : `使用技能【${activePlayer().skill.name}】`);
+        btnSkill.className = state.useSkill
+          ? "px-3 py-1.5 rounded-xl text-xs font-black die-skill"
+          : "px-3 py-1.5 rounded-xl text-xs font-bold border border-amber-300/50 bg-slate-900 text-amber-200 disabled:opacity-40";
+      }
+
+      const maxR = state.weather && state.weather.name === "幻日" ? 2 : (state.weather && state.weather.name === "魚雨" ? 1 : 0);
+      const btnRe = document.getElementById("btn-reroll");
+      btnRe.classList.toggle("hidden", !(state.hasRolled && state.rerolls < maxR));
+      if (!btnRe.classList.contains("hidden")) btnRe.textContent = `重骰 (剩${maxR - state.rerolls})`;
+
+      document.getElementById("btn-roll").disabled = state.hasRolled;
+      document.getElementById("btn-confirm").disabled = !state.hasRolled;
+      document.getElementById("btn-confirm").textContent = isPAtk ? "確認出招" : "確認防禦";
+
+      const tray = document.getElementById("dice-tray");
+      tray.innerHTML = "";
+      if (!state.hasRolled) {
+        tray.innerHTML = `<span class="text-xs text-slate-400">按下「擲骰」投擲骰子</span>`;
+      } else {
+        state.rolled.forEach((d, idx) => {
+          const picked = state.picked.includes(idx);
+          const locked = d.tag === "命定";
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const cls = d.isSkill ? "die-skill" : (EL_STYLE[d.type] ? `border-2 ${EL_STYLE[d.type].die}` : "bg-slate-950 text-white border-2 border-slate-500");
+          btn.className = `die-card w-[70px] h-[70px] rounded-xl flex flex-col items-center justify-center cursor-pointer ${cls} ${picked ? "die-selected" : ""} ${locked ? "die-locked" : ""}`;
+          btn.innerHTML = `<span class="text-[10px] font-black">${locked ? "🔒命定" : (d.isSkill ? "技能骰" : d.type)}</span><span class="text-lg font-black leading-none mt-0.5">${d.isSkill ? d.raw : d.val}</span>`;
+          btn.addEventListener("click", () => {
+            if (locked) return;
+            tone(560, 0.04);
+            if (picked) state.picked = state.picked.filter(i => i !== idx);
+            else if (state.picked.length < lim) state.picked.push(idx);
+            renderBattle();
+          });
+          tray.appendChild(btn);
+        });
+      }
+      updateCalcPreview();
+    }
+
+    function addLog(msg, kind = "info") {
+      const box = document.getElementById("battle-log");
+      const cls = { info: "border-slate-700 text-slate-200", good: "border-emerald-500/40 text-emerald-200", warn: "border-amber-400/40 text-amber-200", bad: "border-rose-500/40 text-rose-200" }[kind] || "border-slate-700 text-slate-200";
+      const d = document.createElement("div");
+      d.className = `px-2 py-1.5 rounded-lg bg-slate-950/70 border ${cls}`;
+      d.textContent = msg;
+      box.prepend(d);
+    }
+
+    function floatText(txt, cls) {
+      const el = document.createElement("div");
+      el.className = `floating-dmg ${cls}`;
+      el.textContent = txt;
+      document.getElementById("floating-layer").appendChild(el);
+      setTimeout(() => el.remove(), 1100);
+    }
+
+    function renderMini(id, arr) {
+      document.getElementById(id).innerHTML = (arr || []).map(d =>
+        d.isSkill
+          ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-black die-skill">${d.raw}</span>`
+          : `<span class="px-1.5 py-0.5 rounded text-[10px] font-black border ${EL_STYLE[d.type]?EL_STYLE[d.type].die:'bg-slate-900 text-white border-slate-500'}">${d.type}:${d.val}</span>`
+      ).join("") || `<span class="text-[10px] text-slate-500">無</span>`;
+    }
+
+    // =====================================================
+    // 4. 攻防結算（含 2v2 群體與完整指示物/天氣）
+    // =====================================================
+    function resolveTurn(atk, dfn, atkTeam, dfnTeam, atkRolled, atkIdxs, dfnRolled, dfnIdxs, useSkill) {
+      let bonusA = 0, bonusD = 0, mult = 1, noDef = false, invul = false, unyield = false, doubleHit = false, hack = false;
+      const w = state.weather ? state.weather.name : "";
+      if (useSkill && atk.skill) {
+        if (!atk.skill.noTransparent && !atk.freeCloud) addMarker(atk, "透明", 1);
+        if (atk.freeCloud) atk.freeCloud = false;
+      }
+      const aDice = atkIdxs.map(i => atkRolled[i]);
+      const dDice = dfnIdxs.map(i => dfnRolled[i]);
+      const immA = w === "小雨" && aDice.some(d => d.val === 6);
+      const immD = w === "小雨" && dDice.some(d => d.val === 6);
+      const unbMult = w === "毒雲" ? 2 : 1;
+
+      for (const d of aDice.filter(x => x.isSkill)) {
+        if (d.tag === "翻倍") mult *= Math.max(1, d.val);
+        else if (d.tag === "連擊") doubleHit = true;
+        else if (d.tag === "治癒") atk.hp = Math.min(atk.maxHp, atk.hp + d.val);
+        else if (d.tag === "反擊") { bonusD += d.val; noDef = true; }
+        else if (d.tag === "力場") invul = true;
+        else if (d.tag === "背水") { const lost = Math.max(0, atk.hp - 1); atk.hp = 1; bonusA += lost; }
+        else if (d.tag === "駭入") hack = true;
+        else if (d.tag === "荊棘") { if (!immA) atk.hp = Math.max(1, atk.hp - Math.max(0, d.val - 4) * unbMult); noDef = true; }
+        else if (d.tag === "瞬傷") { if (!immA) atk.hp = Math.max(1, atk.hp - 5 * unbMult); noDef = true; }
+        else if (d.tag === "不屈") unyield = true;
+      }
+      if (hack && dDice.length) {
+        const ns = dDice.filter(x => !x.isSkill);
+        if (ns.length) ns.sort((a, b) => b.val - a.val)[0].val = 2;
+      }
+      atk.lastAtkVals = aDice.map(d => d.val);
+      let atkTotal = aDice.reduce((s, d) => s + d.val, 0) + bonusA;
+      let dfnTotal = noDef ? 0 : dDice.reduce((s, d) => s + d.val, 0) + bonusD - dfn.markers.透明 * 2;
+
+      if (w === "晴") atkTotal += 5;
+      if (w === "決勝時刻") atkTotal += 10;
+      if (w === "乾旱") atkTotal += dfn.spec.defPick * 3;
+      if (w === "高溫" && atk.hp < dfn.hp) atkTotal += 4;
+      if (w === "日月同輝" && atk.hp <= 5) mult *= 2;
+      if (w === "颶風" || (w === "雲隙光" && atk.hp < dfn.hp)) doubleHit = true;
+      if (w === "沙塵" && aDice.length && aDice.every(d => d.val % 2 === 1)) atkTotal += 3;
+      if (w === "日蝕" && new Set(aDice.map(d => d.val)).size >= 2) atkTotal += 5;
+      if (w === "大雪" && (aDice.some(d => d.val === 7) || dDice.some(d => d.val === 7))) { atkTotal += 5; dfnTotal += 4; }
+      if (w === "細雪" && !useSkill && !immD) dfn.hp = Math.max(0, dfn.hp - 3 * unbMult);
+      if (w === "晴雷" && !immA) atk.hp = Math.max(1, atk.hp - 3 * unbMult);
+      if (w === "月蝕" && dDice.length >= 4) atkTotal += 10;
+      if (w === "彩虹" && atkTotal <= 10) atkTotal += 5;
+      if (w === "時空暴" && aDice.length && aDice.every(d => d.val === 6)) { const t = atk.hp; atk.hp = dfn.hp; dfn.hp = t; }
+
+      if (atk.spec.name === "丹恆" && aDice.length && aDice.every(d => d.type === "風")) atkTotal += 5;
+      if (atk.spec.name === "姬子" && atk.hp < 15) atkTotal += 10;
+      if ((atk.spec.name === "女開拓者" || atk.spec.name === "男開拓者") && !useSkill) mult *= 2;
+      if (atk.spec.name === "黑塔") atkTotal += 2 * aDice.filter(d => d.type === "冰").length;
+      if (atk.spec.name === "娜塔莎") atk.hp = Math.min(atk.maxHp, atk.hp + aDice.filter(d => d.type === "物理").reduce((s, d) => s + d.val, 0));
+      if (atk.spec.name === "青雀") {
+        addMarker(atk, "綠", 1 + Math.floor(Math.random() * 6));
+        if (atk.markers.綠 >= 5) { atkTotal += 15; atk.markers.綠 = 0; }
+      }
+      if (atk.spec.name === "景元") {
+        addMarker(atk, "紫", 2);
+        if (atk.markers.紫 >= 5) {
+          atk.markers.紫 -= 5;
+          atkTotal += 2 * aDice.filter(d => d.type === "雷").reduce((s, d) => s + d.val, 0);
+        }
+      }
+      if (atk.spec.name === "托帕&帳帳" && nonTransSum(atk) >= 3) atkTotal += 4;
+      if (atk.spec.name === "銀枝" && atk.tookDmg) atkTotal += 5;
+      if (atk.spec.name === "瓦爾特") dfn.banGen = true;
+      if (!noDef && dfn.spec.name === "三月七") dfnTotal += 5 * dDice.filter(d => d.type === "冰").length;
+      if (atk.spec.name === "阮·梅") dfnTotal -= 5 * aDice.filter(d => d.val > 2).length;
+      if (w === "雷雨") { atkTotal += Math.floor(atk.gained / 2) * 2; dfnTotal += Math.floor(dfn.gained / 2) * 2; }
+
+      atkTotal = Math.round(atkTotal * mult);
+      if (doubleHit) atkTotal *= 2;
+      const dmg = (invul || (w === "暴雪" && dfnTotal <= 8)) ? 0 : Math.max(0, atkTotal - dfnTotal);
+      dfn.hp -= dmg;
+      dfn.tookDmg = dmg > 0;
+      if (unyield && dfn.hp <= 0) dfn.hp = 1;
+      if (w === "烈日" && dmg > 0) atk.hp = Math.min(atk.maxHp, atk.hp + Math.floor(dmg / 2));
+
+      // 2v2 群體攻擊生效
+      if (dfnTeam.length > 1 && (atk.spec.name === "姬子" || atk.spec.name === "銀枝") && dmg > 0) {
+        dfnTeam.forEach(m => { if (m !== dfn && m.hp > 0) m.hp -= dmg; });
+        addLog(`【群體攻擊】${atk.spec.name} 對敵方全體造成 ${dmg} 傷害！`, "warn");
+      }
+
+      if (dmg > 0 && atk.spec.name === "托帕&帳帳") {
+        const pool = ["紅", "綠", "紫", "藍", "黃", "白"];
+        addMarker(atk, pool[Math.floor(Math.random() * 6)], 1);
+        addMarker(atk, pool[Math.floor(Math.random() * 6)], 1);
+      }
+      if (!useSkill && atk.markers.透明 > 0) atk.markers.透明 -= 1;
+
+      if (dfn.hp > 0 && dfn.spec.name === "卡夫卡" && atk.hp > 20) atk.hp -= dfn.spec.atkPick;
+      if (atk.hp > 0 && atk.spec.name === "希兒" && dfn.hp > 0 && dfn.hp < dfn.maxHp / 2) dfn.hp -= 4;
+
+      // 自動換手
+      if (dfn.hp <= 0 && dfnTeam.some(m => m.hp > 0)) {
+        if (dfnTeam === state.pTeam) state.pActive = state.pTeam.findIndex(m => m.hp > 0);
+        else state.aActive = state.aTeam.findIndex(m => m.hp > 0);
+      }
+
+      document.getElementById("clash-atk-name").textContent = atk.spec.name;
+      document.getElementById("clash-atk-val").textContent = atkTotal;
+      document.getElementById("clash-dfn-name").textContent = dfn.spec.name;
+      document.getElementById("clash-dfn-val").textContent = dfnTotal;
+      renderMini("clash-atk-dice", aDice);
+      renderMini("clash-dfn-dice", dDice);
+      tone(dmg >= 12 ? 120 : 180, 0.14, "sawtooth");
+      floatText(dmg > 0 ? `-${dmg}` : "BLOCK", dmg > 0 ? "text-rose-400" : "text-sky-300");
+
+      const msg = `第${state.round}輪｜${atk.spec.name} 攻${atkTotal} vs ${dfn.spec.name} 防${dfnTotal} → 傷害 ${dmg}（天氣：${w||"無"}）`;
+      addLog(msg, dmg > 0 ? "bad" : "info");
+      replayFrames.push({ round: state.round, msg, weather: w, atk: atk.spec.name, dfn: dfn.spec.name, atkVal: atkTotal, dfnVal: dfnTotal, dmg, bookmarked: false });
+    }
+
+    function checkEnd() {
+      const pDead = state.pTeam.every(m => m.hp <= 0);
+      const aDead = state.aTeam.every(m => m.hp <= 0);
+      if (!pDead && !aDead) return false;
+      clearTimeout(avaTimer); avaTimer = null;
+      const win = !pDead;
+      matchStats.unshift({ id: "M" + Date.now().toString(36).toUpperCase(), date: new Date().toLocaleString("zh-TW", { hour12: false }), mode: gameMode, team: teamMode, ai: aiLevel, p: state.pTeam[0].spec.name, a: state.aTeam[0].spec.name, rounds: state.round, win });
+      safeSave(K_STATS, matchStats);
+      document.getElementById("go-icon").textContent = win ? "🏆" : "💥";
+      document.getElementById("go-title").textContent = win ? "對戰勝利！" : "惜敗收場";
+      document.getElementById("go-desc").textContent = `共進行 ${state.round} 輪，已寫入戰績與重播紀錄。`;
+      openModal("modal-gameover");
+      return true;
+    }
+
+    function runAvaStep() {
+      if (!state || avaPaused || gameMode !== "ava") return;
+      const p = activePlayer(), a = activeAi();
+      if (state.phase === "player_atk") {
+        const u = aiChooseSkill(p, state.round, aiLevel);
+        const pr = applyWeatherDice(rollPool(p, p.banGen, u ? p.skill : null), "atk", state.weather); p.banGen = false;
+        const ar = applyWeatherDice(rollPool(a, a.banGen, null), "def", state.weather); a.banGen = false;
+        resolveTurn(p, a, state.pTeam, state.aTeam, pr, aiChooseDice(pr, maxPick(p,"atk",state.weather), p, "atk", aiLevel), ar, aiChooseDice(ar, maxPick(a,"def",state.weather), a, "def", aiLevel), u);
+        if (checkEnd()) { renderBattle(); return; }
+        state.phase = "player_def";
+      } else {
+        const u = aiChooseSkill(a, state.round, aiLevel);
+        const ar = applyWeatherDice(rollPool(a, a.banGen, u ? a.skill : null), "atk", state.weather); a.banGen = false;
+        const pr = applyWeatherDice(rollPool(p, p.banGen, null), "def", state.weather); p.banGen = false;
+        resolveTurn(a, p, state.aTeam, state.pTeam, ar, aiChooseDice(ar, maxPick(a,"atk",state.weather), a, "atk", aiLevel), pr, aiChooseDice(pr, maxPick(p,"def",state.weather), p, "def", aiLevel), u);
+        if (checkEnd()) { renderBattle(); return; }
+        state.round++;
+        state.weather = state.weatherDeck.pop() || null;
+        state.phase = "player_atk";
+      }
+      renderBattle();
+      avaTimer = setTimeout(runAvaStep, avaSpeed);
+    }
+
+    function startBattle() {
+      clearTimeout(avaTimer);
+      avaPaused = false;
+      replayFrames = [];
+      const sDeck = buildDoubleDeck(SKILLS);
+      const wDeck = buildDoubleDeck(WEATHERS);
+      const poolIdx = shuffle(CHARS.map((_, i) => i).filter(i => !selectedIdxs.includes(i)));
+      const aIdxs = poolIdx.slice(0, teamMode === "2v2" ? 2 : 1);
+      state = {
+        round: 1,
+        pTeam: selectedIdxs.map(i => makeFighter(CHARS[i], sDeck.pop())),
+        aTeam: aIdxs.map(i => makeFighter(CHARS[i], sDeck.pop())),
+        pActive: 0, aActive: 0,
+        skillDeck: sDeck, weatherDeck: wDeck, weather: wDeck.pop(),
+        phase: "player_atk", hasRolled: false, rerolls: 0, rolled: [], picked: [], useSkill: false
+      };
+      document.getElementById("battle-log").innerHTML = "";
+      document.getElementById("screen-select").classList.add("hidden");
+      document.getElementById("screen-battle").classList.remove("hidden");
+      document.getElementById("btn-restart").classList.remove("hidden");
+      closeModal("modal-gameover");
+      addLog(`開戰｜${gameMode.toUpperCase()}・${teamMode}・AI:${aiLevel}`, "warn");
+      renderBattle();
+      if (gameMode === "ava") avaTimer = setTimeout(runAvaStep, avaSpeed);
+    }
+
+    // =====================================================
+    // 5. 各 Modal 內容渲染（指示物 / 重播 / 戰績 / 工作人員 5 分頁）
+    // =====================================================
+    function renderMarkers() {
+      const body = document.getElementById("markers-modal-body");
+      let html = "";
+      if (state) {
+        html += `<div class="grid grid-cols-1 md:grid-cols-2 gap-3">` + [
+          { f: activePlayer(), label: "我方 / AI-1" },
+          { f: activeAi(), label: "敵方 / AI-2" }
+        ].map(({ f, label }, side) => `
+          <div class="p-3.5 rounded-2xl bg-slate-950/75 border border-slate-700 space-y-2">
+            <div class="text-sm font-black text-amber-200">${label}：${f.spec.name}（非透明 ${nonTransSum(f)}）</div>
+            ${MARKER_META.map(m => `
+              <div class="flex items-center justify-between text-xs bg-slate-900 px-2.5 py-1.5 rounded-lg">
+                <span class="flex items-center gap-2"><span class="w-3 h-3 rounded-full ${m.dot}"></span>${m.label}</span>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-ms="${side}" data-mk="${m.key}" data-md="-1" class="w-6 h-6 rounded bg-slate-800 font-black">-</button>
+                  <span class="min-w-[36px] text-center font-black text-sky-200">${f.markers[m.key]}/${MARKER_MAX}</span>
+                  <button type="button" data-ms="${side}" data-mk="${m.key}" data-md="1" class="w-6 h-6 rounded bg-slate-800 font-black">+</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        `).join("") + `</div>`;
+      }
+      html += `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${MARKER_META.map(m => `
+        <div class="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-xs">
+          <div class="font-black text-white flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full ${m.dot}"></span>${m.label}</div>
+          <p class="text-slate-400 mt-0.5">${m.desc}</p>
+        </div>
+      `).join("")}</div>`;
+      body.innerHTML = html;
+      body.querySelectorAll("[data-ms]").forEach(b => b.addEventListener("click", () => {
+        const target = b.getAttribute("data-ms") === "0" ? activePlayer() : activeAi();
+        const k = b.getAttribute("data-mk");
+        target.markers[k] = Math.max(0, Math.min(MARKER_MAX, target.markers[k] + parseInt(b.getAttribute("data-md"), 10)));
+        renderMarkers(); renderBattle();
+      }));
+    }
+
+    function renderReplay() {
+      const body = document.getElementById("replay-body");
+      document.getElementById("rep-index-label").textContent = `${replayFrames.length ? replayIdx + 1 : 0} / ${replayFrames.length}`;
+      if (!replayFrames.length) {
+        body.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">尚無對戰回合紀錄。</div>`;
+        return;
+      }
+      const f = replayFrames[replayIdx];
+      const bms = replayFrames.map((x, i) => x.bookmarked ? `<button type="button" data-rj="${i}" class="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[11px]">★ 第${x.round}輪</button>` : "").join("");
+      body.innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-950/80 border border-cyan-400/35 space-y-2 text-xs">
+          <div class="font-black text-cyan-200">第 ${f.round} 輪｜天氣：${f.weather||"無"} ${f.bookmarked ? "★ 已書籤" : ""}</div>
+          <div class="text-sm font-bold text-white">${f.msg}</div>
+        </div>
+        <div class="flex flex-wrap gap-1.5">${bms || '<span class="text-xs text-slate-500">尚無書籤</span>'}</div>
+      `;
+      body.querySelectorAll("[data-rj]").forEach(b => b.addEventListener("click", () => { replayIdx = parseInt(b.getAttribute("data-rj"), 10); renderReplay(); }));
+    }
+
+    function renderStats() {
+      const total = matchStats.length, wins = matchStats.filter(m => m.win).length;
+      document.getElementById("stats-body").innerHTML = `
+        <div class="grid grid-cols-3 gap-3 text-center">
+          <div class="p-3 rounded-xl bg-slate-950 border border-slate-800"><div class="text-[11px] text-slate-400">總場次</div><div class="text-xl font-black">${total}</div></div>
+          <div class="p-3 rounded-xl bg-slate-950 border border-emerald-500/30"><div class="text-[11px] text-slate-400">勝場</div><div class="text-xl font-black text-emerald-300">${wins}</div></div>
+          <div class="p-3 rounded-xl bg-slate-950 border border-amber-500/30"><div class="text-[11px] text-slate-400">勝率</div><div class="text-xl font-black text-amber-300">${total?Math.round(wins/total*100):0}%</div></div>
+        </div>
+        <div class="space-y-1.5">${matchStats.slice(0, 30).map(m => `
+          <div class="px-3 py-2 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap justify-between gap-2 text-xs">
+            <span><strong class="${m.win?'text-emerald-300':'text-rose-300'}">${m.win?'勝':'敗'}</strong>｜${m.p} vs ${m.a}</span>
+            <span class="text-slate-400">${m.team}・${m.rounds}輪・${m.date}</span>
+          </div>
+        `).join("") || '<div class="text-center text-xs text-slate-500 p-4">尚無戰績</div>'}</div>
+      `;
+    }
+
+    function renderStaff() {
+      document.querySelectorAll(".stab-btn").forEach(b => {
+        const on = b.getAttribute("data-stab") === staffTab;
+        b.className = on ? "stab-btn px-2.5 py-1.5 rounded-xl font-black border bg-purple-500/25 border-purple-400 text-purple-100" : "stab-btn px-2.5 py-1.5 rounded-xl font-black border bg-slate-900 border-slate-700 text-slate-300";
+      });
+      const body = document.getElementById("staff-body");
+      if (staffTab === "chars") {
+        body.innerHTML = CHARS.map((c, i) => `
+          <div class="p-2.5 rounded-xl bg-slate-950/75 border border-slate-800 flex flex-wrap items-center gap-2" data-cr="${i}">
+            <span class="font-black text-white w-20">${c.name}</span>
+            <label>HP <input class="ch-hp w-12 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700" type="number" value="${c.hp}"/></label>
+            <label>攻 <input class="ch-a w-10 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700" type="number" value="${c.atkPick}"/></label>
+            <label>防 <input class="ch-d w-10 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700" type="number" value="${c.defPick}"/></label>
+            <button type="button" data-sc="${i}" class="ml-auto px-3 py-1 rounded bg-purple-500 text-white font-bold">儲存</button>
+          </div>
+        `).join("");
+        body.querySelectorAll("[data-sc]").forEach(btn => btn.addEventListener("click", () => {
+          const i = parseInt(btn.getAttribute("data-sc"), 10), row = body.querySelector(`[data-cr="${i}"]`);
+          const hp = Math.max(1, parseInt(row.querySelector(".ch-hp").value, 10) || CHARS[i].hp);
+          const atkPick = Math.max(1, parseInt(row.querySelector(".ch-a").value, 10) || CHARS[i].atkPick);
+          const defPick = Math.max(0, parseInt(row.querySelector(".ch-d").value, 10) || CHARS[i].defPick);
+          charPatches[CHARS[i].name] = { hp, atkPick, defPick };
+          safeSave(K_PATCH, charPatches);
+          CHARS = DEFAULT_CHARS.map(c => charPatches[c.name] ? { ...c, ...charPatches[c.name] } : { ...c });
+          renderSelect();
+          btn.textContent = "已存";
+        }));
+      } else if (staffTab === "debug") {
+        body.innerHTML = !state ? `<div class="p-6 text-center text-slate-400">請先開戰後使用戰局除錯。</div>` : `
+          <div class="flex flex-wrap gap-2">
+            <button id="dg-heal" type="button" class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-black">補滿雙方 HP</button>
+            <button id="dg-win" type="button" class="px-3 py-2 rounded-xl bg-amber-400 text-slate-950 font-black">直接勝利</button>
+            <button id="dg-lose" type="button" class="px-3 py-2 rounded-xl bg-rose-600 text-white font-black">直接失敗</button>
+          </div>
+        `;
+        if (state) {
+          document.getElementById("dg-heal").onclick = () => { activePlayer().hp = activePlayer().maxHp; activeAi().hp = activeAi().maxHp; renderBattle(); };
+          document.getElementById("dg-win").onclick = () => { state.aTeam.forEach(m => m.hp = 0); closeModal("modal-staff"); checkEnd(); };
+          document.getElementById("dg-lose").onclick = () => { state.pTeam.forEach(m => m.hp = 0); closeModal("modal-staff"); checkEnd(); };
+        }
+      } else if (staffTab === "sim") {
+        body.innerHTML = `
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="sim-n" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white">
+              <option value="100">100 場</option>
+              <option value="500">500 場</option>
+              <option value="1000">1000 場</option>
+            </select>
+            <button id="btn-run-sim" type="button" class="px-4 py-1.5 rounded-xl bg-sky-400 text-slate-950 font-black">開始批次 AI 模擬</button>
+          </div>
+          <div id="sim-out" class="space-y-1.5 pt-2"></div>
+        `;
+        document.getElementById("btn-run-sim").onclick = () => {
+          const n = parseInt(document.getElementById("sim-n").value, 10);
+          const stat = {}; CHARS.forEach(c => stat[c.name] = { w: 0, t: 0 });
+          const wCnt = {};
+          for (let g = 0; g < n; g++) {
+            const pI = Math.floor(Math.random() * CHARS.length);
+            const aI = (pI + 1 + Math.floor(Math.random() * (CHARS.length - 1))) % CHARS.length;
+            const p = CHARS[pI], a = CHARS[aI];
+            const w = WEATHERS[Math.floor(Math.random() * WEATHERS.length)].name;
+            wCnt[w] = (wCnt[w] || 0) + 1;
+            const pScore = p.hp + p.atkPick * 3 + p.defPick * 2 + Math.random() * 18;
+            const aScore = a.hp + a.atkPick * 3 + a.defPick * 2 + Math.random() * 18;
+            stat[p.name].t++; stat[a.name].t++;
+            if (pScore >= aScore) stat[p.name].w++; else stat[a.name].w++;
+          }
+          const rows = Object.entries(stat).sort((x, y) => (y[1].w / (y[1].t || 1)) - (x[1].w / (x[1].t || 1)));
+          const topW = Object.entries(wCnt).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k, v]) => `${k}(${v})`).join("、");
+          document.getElementById("sim-out").innerHTML = `<div class="text-amber-300 font-bold mb-1">熱門天氣：${topW}</div>` + rows.map(([name, v]) => {
+            const r = v.t ? Math.round(v.w / v.t * 100) : 0;
+            return `<div class="flex items-center gap-2"><span class="w-20 font-bold">${name}</span><div class="flex-1 h-2 bg-slate-800 rounded overflow-hidden"><div class="h-full bg-gradient-to-r from-sky-400 to-amber-300" style="width:${r}%"></div></div><span class="w-12 text-right">${r}%</span></div>`;
+          }).join("");
+        };
+      } else if (staffTab === "snap") {
+        body.innerHTML = `
+          <div class="flex flex-wrap gap-2">
+            <input id="snap-name" type="text" placeholder="快照名稱（如 測試版A）" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-white" />
+            <button id="btn-snap-save" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-black">儲存快照</button>
+            <button id="btn-snap-exp" type="button" class="px-3 py-1.5 rounded-xl bg-sky-500 text-slate-950 font-black">匯出 JSON</button>
+          </div>
+          <div class="space-y-1.5">${snapshots.map((s, i) => `
+            <div class="px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 flex justify-between items-center">
+              <span>${s.name}（${s.date}）</span>
+              <button type="button" data-sl="${i}" class="px-2 py-1 rounded bg-purple-500 text-white font-bold">載入</button>
+            </div>
+          `).join("")}</div>
+        `;
+        document.getElementById("btn-snap-save").onclick = () => {
+          const name = document.getElementById("snap-name").value.trim() || `快照 ${snapshots.length + 1}`;
+          snapshots.unshift({ name, date: new Date().toLocaleString("zh-TW", { hour12: false }), data: { ...charPatches } });
+          safeSave(K_SNAP, snapshots); renderStaff();
+        };
+        document.getElementById("btn-snap-exp").onclick = () => {
+          const blob = new Blob([JSON.stringify({ charPatches, snapshots }, null, 2)], { type: "application/json" });
+          const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "hsr_dice_snapshot.json"; a.click();
+        };
+        body.querySelectorAll("[data-sl]").forEach(b => b.addEventListener("click", () => {
+          charPatches = { ...snapshots[parseInt(b.getAttribute("data-sl"), 10)].data };
+          safeSave(K_PATCH, charPatches);
+          CHARS = DEFAULT_CHARS.map(c => charPatches[c.name] ? { ...c, ...charPatches[c.name] } : { ...c });
+          renderSelect(); renderStaff();
+        }));
+      }
+    }
+
+    // =====================================================
+    // 6. 事件綁定
+    // =====================================================
+    document.querySelectorAll(".nav-mode-btn").forEach(b => b.addEventListener("click", () => {
+      gameMode = b.getAttribute("data-mode");
+      document.querySelectorAll(".nav-mode-btn").forEach(x => x.className = "nav-mode-btn px-2.5 py-1 rounded-lg font-bold text-slate-400 hover:text-white");
+      b.className = "nav-mode-btn px-2.5 py-1 rounded-lg font-bold bg-sky-500/25 text-sky-200";
+    }));
+    document.querySelectorAll(".nav-team-btn").forEach(b => b.addEventListener("click", () => {
+      teamMode = b.getAttribute("data-team");
+      selectedIdxs = [];
+      document.querySelectorAll(".nav-team-btn").forEach(x => x.className = "nav-team-btn px-2.5 py-1 rounded-lg font-bold text-slate-400 hover:text-white");
+      b.className = "nav-team-btn px-2.5 py-1 rounded-lg font-bold bg-amber-400/25 text-amber-200";
+      renderSelect();
+    }));
+    document.getElementById("nav-ai-level").addEventListener("change", (e) => aiLevel = e.target.value);
+    document.getElementById("btn-sound").addEventListener("click", () => {
+      soundOn = !soundOn;
+      document.getElementById("btn-sound").textContent = soundOn ? "🔊" : "🔇";
+    });
+    document.getElementById("btn-start").addEventListener("click", startBattle);
+    document.getElementById("btn-go-rematch").addEventListener("click", startBattle);
+    document.getElementById("btn-ava-rematch").addEventListener("click", startBattle);
+    const back = () => { clearTimeout(avaTimer); state = null; closeModal("modal-gameover"); document.getElementById("screen-battle").classList.add("hidden"); document.getElementById("btn-restart").classList.add("hidden"); document.getElementById("screen-select").classList.remove("hidden"); };
+    document.getElementById("btn-restart").addEventListener("click", back);
+    document.getElementById("btn-go-back").addEventListener("click", back);
+
+    document.querySelectorAll(".speed-btn").forEach(b => b.addEventListener("click", () => {
+      avaSpeed = parseInt(b.getAttribute("data-speed"), 10);
+      document.querySelectorAll(".speed-btn").forEach(x => x.className = "speed-btn px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-bold");
+      b.className = "speed-btn px-2.5 py-1 rounded-lg bg-sky-500/25 border border-sky-400 text-sky-200 font-bold";
+    }));
+    document.getElementById("btn-ava-pause").addEventListener("click", () => {
+      avaPaused = !avaPaused;
+      document.getElementById("btn-ava-pause").textContent = avaPaused ? "繼續" : "暫停";
+      if (!avaPaused) avaTimer = setTimeout(runAvaStep, avaSpeed);
+      renderBattle();
+    });
+
+    // 真人操作
+    document.getElementById("btn-toggle-skill").addEventListener("click", () => { if (state && !state.hasRolled && canUseSkill(activePlayer(), state.round)) { state.useSkill = !state.useSkill; tone(520, 0.06); renderBattle(); } });
+    document.getElementById("btn-roll").addEventListener("click", () => {
+      if (!state) return;
+      tone(340, 0.07, "square");
+      const p = activePlayer(), role = state.phase === "player_atk" ? "atk" : "def";
+      state.rolled = applyWeatherDice(rollPool(p, p.banGen, (role === "atk" && state.useSkill) ? p.skill : null), role, state.weather);
+      p.banGen = false;
+      state.picked = state.rolled.map((d, i) => d.tag === "命定" ? i : -1).filter(i => i >= 0);
+      state.hasRolled = true; state.rerolls = 0;
+      renderBattle();
+    });
+    document.getElementById("btn-reroll").addEventListener("click", () => {
+      if (!state) return;
+      state.rerolls++;
+      if (state.weather && state.weather.name === "幻日") activePlayer().hp = Math.max(1, activePlayer().hp - 4);
+      const p = activePlayer(), role = state.phase === "player_atk" ? "atk" : "def";
+      state.rolled = applyWeatherDice(rollPool(p, false, (role === "atk" && state.useSkill) ? p.skill : null), role, state.weather);
+      state.picked = state.rolled.map((d, i) => d.tag === "命定" ? i : -1).filter(i => i >= 0);
+      renderBattle();
+    });
+    document.getElementById("btn-confirm").addEventListener("click", () => {
+      if (!state) return;
+      const p = activePlayer(), a = activeAi();
+      if (state.phase === "player_atk") {
+        const ar = applyWeatherDice(rollPool(a, a.banGen, null), "def", state.weather); a.banGen = false;
+        resolveTurn(p, a, state.pTeam, state.aTeam, state.rolled, state.picked, ar, aiChooseDice(ar, maxPick(a,"def",state.weather), a, "def", aiLevel), state.useSkill);
+        if (checkEnd()) { renderBattle(); return; }
+        state.phase = "player_def";
+      } else {
+        const u = aiChooseSkill(a, state.round, aiLevel);
+        const ar = applyWeatherDice(rollPool(a, a.banGen, u ? a.skill : null), "atk", state.weather); a.banGen = false;
+        resolveTurn(a, p, state.aTeam, state.pTeam, ar, aiChooseDice(ar, maxPick(a,"atk",state.weather), a, "atk", aiLevel), state.rolled, state.picked, u);
+        if (checkEnd()) { renderBattle(); return; }
+        state.round++;
+        state.weather = state.weatherDeck.pop() || null;
+        if (state.weather && state.weather.name === "雲海") { activePlayer().freeCloud = true; activeAi().freeCloud = true; }
+        if (state.weather && state.weather.name === "毒霧") { activePlayer().hp = Math.max(1, activePlayer().hp - 3); activeAi().hp = Math.max(1, activeAi().hp - 3); }
+        state.phase = "player_atk";
+      }
+      state.hasRolled = false; state.rolled = []; state.picked = []; state.useSkill = false; state.rerolls = 0;
+      renderBattle();
+    });
+
+    // Modal 開啟按鈕
+    document.getElementById("btn-open-markers").addEventListener("click", () => { renderMarkers(); openModal("modal-markers"); });
+    document.getElementById("btn-reset-markers").addEventListener("click", () => { if (!state) return; [...state.pTeam, ...state.aTeam].forEach(f => Object.keys(f.markers).forEach(k => f.markers[k] = 0)); renderMarkers(); renderBattle(); });
+    document.getElementById("btn-open-replay").addEventListener("click", () => { replayIdx = Math.max(0, replayFrames.length - 1); renderReplay(); openModal("modal-replay"); });
+    document.getElementById("btn-rep-prev").addEventListener("click", () => { if (replayIdx > 0) { replayIdx--; renderReplay(); } });
+    document.getElementById("btn-rep-next").addEventListener("click", () => { if (replayIdx < replayFrames.length - 1) { replayIdx++; renderReplay(); } });
+    document.getElementById("btn-rep-bookmark").addEventListener("click", () => { if (replayFrames[replayIdx]) { replayFrames[replayIdx].bookmarked = !replayFrames[replayIdx].bookmarked; renderReplay(); } });
+    document.getElementById("btn-bookmark-now").addEventListener("click", () => { if (replayFrames.length) { replayFrames[replayFrames.length - 1].bookmarked = true; addLog("已將本回合標記為關鍵書籤！", "warn"); } });
+    document.getElementById("btn-rep-play").addEventListener("click", () => {
+      if (replayTimer) { clearInterval(replayTimer); replayTimer = null; document.getElementById("btn-rep-play").textContent = "自動播放"; return; }
+      document.getElementById("btn-rep-play").textContent = "停止";
+      replayTimer = setInterval(() => {
+        if (replayIdx < replayFrames.length - 1) { replayIdx++; renderReplay(); }
+        else { clearInterval(replayTimer); replayTimer = null; document.getElementById("btn-rep-play").textContent = "自動播放"; }
+      }, 900);
+    });
+
+    document.getElementById("btn-open-stats").addEventListener("click", () => { renderStats(); openModal("modal-stats"); });
+    document.getElementById("btn-clear-stats").addEventListener("click", () => { matchStats = []; safeSave(K_STATS, matchStats); renderStats(); });
+    document.getElementById("btn-export-stats").addEventListener("click", () => {
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(matchStats, null, 2)], { type: "application/json" })); a.download = "hsr_dice_stats.json"; a.click();
+    });
+
+    document.getElementById("btn-open-tutorial").addEventListener("click", () => openModal("modal-tutorial"));
+
+    document.getElementById("btn-open-staff").addEventListener("click", () => {
+      document.getElementById("staff-err").classList.add("hidden");
+      if (staffUnlocked) { document.getElementById("staff-lock").classList.add("hidden"); document.getElementById("staff-panel").classList.remove("hidden"); renderStaff(); }
+      openModal("modal-staff");
+    });
+    document.getElementById("btn-staff-unlock").addEventListener("click", () => {
+      if (document.getElementById("staff-pwd").value.trim() === STAFF_PWD) {
+        staffUnlocked = true;
+        document.getElementById("staff-lock").classList.add("hidden");
+        document.getElementById("staff-panel").classList.remove("hidden");
+        renderStaff();
+      } else document.getElementById("staff-err").classList.remove("hidden");
+    });
+    document.querySelectorAll(".stab-btn").forEach(b => b.addEventListener("click", () => { staffTab = b.getAttribute("data-stab"); renderStaff(); }));
+
+    document.getElementById("avatar-file").addEventListener("change", (e) => {
+      const f = e.target.files[0]; if (!f || !editingAvatar) return;
+      const r = new FileReader();
+      r.onload = () => { customAvatars[editingAvatar] = r.result; safeSave(K_AVATAR, customAvatars); document.getElementById("avatar-preview").src = r.result; renderSelect(); if (state) renderBattle(); };
+      r.readAsDataURL(f);
+    });
+    document.getElementById("btn-avatar-reset").addEventListener("click", () => {
+      if (!editingAvatar) return;
+      delete customAvatars[editingAvatar]; safeSave(K_AVATAR, customAvatars);
+      renderSelect(); if (state) renderBattle();
+      closeModal("modal-avatar");
+    });
+
+    renderSelect();
+  </script>
+</body>
+</html>
